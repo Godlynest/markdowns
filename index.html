@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Редактор постов</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #1f1b1e);
+    --panel: var(--tg-theme-secondary-bg-color, #2b262a);
+    --text: var(--tg-theme-text-color, #f4ecf2);
+    --hint: var(--tg-theme-hint-color, #8d858b);
+    --accent: var(--tg-theme-button-color, #c97fbb);
+    --accent-text: var(--tg-theme-button-text-color, #fff);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 12px 16px 24px; background: var(--bg); color: var(--text);
+         font: 16px/1.45 system-ui, sans-serif; }
+  .tools { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; }
+  button { border: 0; border-radius: 10px; padding: 9px 13px; background: var(--panel);
+           color: var(--text); font: inherit; white-space: nowrap; }
+  textarea { width: 100%; height: 38vh; resize: vertical; border: 0; border-radius: 12px;
+             padding: 12px; background: var(--panel); color: var(--text); font: inherit; }
+  .info { display: flex; justify-content: space-between; color: var(--hint);
+          font-size: 13px; margin: 6px 2px 14px; }
+  .over { color: #ff6b6b; }
+  #preview { border-radius: 12px; padding: 4px 12px; background: var(--panel);
+             overflow-x: auto; overflow-wrap: anywhere; }
+  #preview h1, #preview h2 { font-size: 20px; margin: 10px 0 6px; }
+  #preview p { margin: 8px 0; }
+  table { border-collapse: collapse; margin: 8px 0; }
+  td { border: 1px solid var(--hint); padding: 4px 10px; }
+  .formula { font-family: monospace; text-align: center; }
+  blockquote { margin: 8px 0; padding-left: 10px; border-left: 3px solid var(--accent); }
+  #done { width: 100%; margin-top: 14px; background: var(--accent); color: var(--accent-text); }
+</style>
+</head>
+<body>
+<div class="tools" id="tools"></div>
+<textarea id="text" placeholder="Пиши здесь..."></textarea>
+<div class="info"><span>Картинки присылай боту в чат до текста</span><span id="count"></span></div>
+<div id="preview"></div>
+<button id="done">Готово, отправить боту</button>
+
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+const area = document.getElementById("text");
+const LIMIT = 4096; // столько байт Telegram принимает из мини-приложения
+
+// [надпись, что до выделения, что после, с новой строки]
+const TOOLS = [
+  ["Заголовок", "## ", "", true],
+  ["Жирный", "**", "**"],
+  ["Курсив", "_", "_"],
+  ["Спойлер", "||", "||"],
+  ["• Список", "- ", "", true],
+  ["☑ Задачи", "- [ ] ", "", true],
+  ["Таблица", "| Столбец 1 | Столбец 2 |\n|---|---|\n| ", " | |", true],
+  ["∑ Формула", "$$", "$$", true],
+  ["Цитата", ">", "", true],
+];
+
+for (const [label, before, after, newLine] of TOOLS) {
+  const button = document.createElement("button");
+  button.textContent = label;
+  button.onclick = () => {
+    const { selectionStart: from, selectionEnd: to, value } = area;
+    const gap = newLine && from > 0 && value[from - 1] !== "\n" ? "\n\n" : "";
+    area.setRangeText(gap + before + value.slice(from, to) + after, from, to, "end");
+    const cursor = area.selectionEnd - after.length;
+    area.setSelectionRange(cursor, cursor);
+    area.focus();
+    update();
+  };
+  document.getElementById("tools").append(button);
+}
+
+// Упрощённый предпросмотр. Точный вид показывает бот.
+function escapeHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function inline(s) {
+  return escapeHtml(s)
+    .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+    .replace(/(^|\s)_(.+?)_(?=\s|$|[.,!?])/g, "$1<i>$2</i>")
+    .replace(/\|\|(.+?)\|\|/g, '<span style="filter:blur(4px)">$1</span>');
+}
+function render(source) {
+  let html = "", inTable = false;
+  for (const line of source.split("\n")) {
+    const isRow = /^\s*\|.*\|\s*$/.test(line) && !/^\s*\|\|/.test(line);
+    if (isRow) {
+      if (/^[\s|:-]+$/.test(line)) continue;
+      if (!inTable) { html += "<table>"; inTable = true; }
+      const cells = line.trim().slice(1, -1).split("|");
+      html += "<tr>" + cells.map(c => "<td>" + inline(c.trim()) + "</td>").join("") + "</tr>";
+      continue;
+    }
+    if (inTable) { html += "</table>"; inTable = false; }
+    let m;
+    if ((m = line.match(/^#{1,6} (.*)/))) html += "<h2>" + inline(m[1]) + "</h2>";
+    else if ((m = line.match(/^- \[( |x)\] (.*)/))) html += "<p>" + (m[1] === "x" ? "☑ " : "☐ ") + inline(m[2]) + "</p>";
+    else if ((m = line.match(/^[-*+] (.*)/))) html += "<p>• " + inline(m[1]) + "</p>";
+    else if ((m = line.match(/^>(.*)/))) html += "<blockquote>" + inline(m[1]) + "</blockquote>";
+    else if ((m = line.match(/^\$\$(.*)\$\$$/))) html += '<p class="formula">' + escapeHtml(m[1]) + "</p>";
+    else if (line.trim()) html += "<p>" + inline(line) + "</p>";
+  }
+  return html + (inTable ? "</table>" : "");
+}
+
+function size() { return new TextEncoder().encode(area.value).length; }
+
+function update() {
+  document.getElementById("preview").innerHTML = render(area.value) || "<p>Здесь будет предпросмотр</p>";
+  const count = document.getElementById("count");
+  count.textContent = size() + " / " + LIMIT;
+  count.className = size() > LIMIT ? "over" : "";
+  try { localStorage.setItem("draft", area.value); } catch (e) {}
+}
+
+function alertUser(message) {
+  if (tg && tg.showAlert && tg.isVersionAtLeast("6.2")) tg.showAlert(message);
+  else alert(message);
+}
+
+document.getElementById("done").onclick = () => {
+  if (!area.value.trim()) return alertUser("Сначала напиши текст.");
+  if (size() > LIMIT) return alertUser("Слишком длинно. Пришли такой текст боту прямо в чат.");
+  if (!tg || !tg.initDataUnsafe) return alertUser("Открой редактор из бота.");
+  tg.sendData(area.value);
+};
+
+area.addEventListener("input", update);
+try { area.value = localStorage.getItem("draft") || ""; } catch (e) {}
+update();
+if (tg) { tg.ready(); tg.expand(); }
+</script>
+</body>
+</html>
