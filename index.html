@@ -53,15 +53,15 @@ const LIMIT = 4096; // столько байт Telegram принимает из 
 
 // [надпись, что до выделения, что после, с новой строки]
 const TOOLS = [
-  ["🖼 Фото", "[фото", "]", true],
-  ["📎 Файл", "[файл", "]", true],
+  ["▣ Фото", "[фото", "]", true],
+  ["⊕ Файл", "[файл", "]", true],
   ["▸ Вкладка", "<details><summary>Название</summary>\n\n", "Текст вкладки\n\n</details>\n", true],
   ["Заголовок", "## ", "", true],
   ["Жирный", "**", "**"],
   ["Курсив", "_", "_"],
   ["Спойлер", "||", "||"],
   ["• Список", "- ", "", true],
-  ["☑ Задачи", "- [ ] ", "", true],
+  ["✓ Задачи", "- [ ] ", "", true],
   ["Таблица", "| Столбец 1 | Столбец 2 |\n|---|---|\n| ", " | |", true],
   ["∑ Формула", "$$", "$$", true],
   ["Цитата", ">", "", true],
@@ -122,7 +122,7 @@ function render(source) {
     else if (/^\[(фото|файл|видео|гиф|аудио)\s*\d+\]$/i.test(line.trim())) html += '<p class="attach">' + escapeHtml(line.trim()) + "</p>";
     else if (line.trim() === "</details>") html += "</details>";
     else if ((m = line.match(/^#{1,6} (.*)/))) html += "<h2>" + inline(m[1]) + "</h2>";
-    else if ((m = line.match(/^- \[( |x)\] (.*)/))) html += "<p>" + (m[1] === "x" ? "☑ " : "☐ ") + inline(m[2]) + "</p>";
+    else if ((m = line.match(/^- \[( |x)\] (.*)/))) html += "<p>" + (m[1] === "x" ? "▣ " : "□ ") + inline(m[2]) + "</p>";
     else if ((m = line.match(/^[-*+] (.*)/))) html += "<p>• " + inline(m[1]) + "</p>";
     else if ((m = line.match(/^>(.*)/))) html += "<blockquote>" + inline(m[1]) + "</blockquote>";
     else if ((m = line.match(/^\$\$(.*)\$\$$/))) html += '<p class="formula">' + escapeHtml(m[1]) + "</p>";
