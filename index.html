@@ -33,6 +33,8 @@
   td { border: 1px solid var(--hint); padding: 4px 10px; }
   .formula { font-family: monospace; text-align: center; }
   blockquote { margin: 8px 0; padding-left: 10px; border-left: 3px solid var(--accent); }
+  details { margin: 8px 0; border-bottom: 1px solid var(--hint); padding-bottom: 8px; }
+  summary { font-weight: 600; }
   #done { width: 100%; margin-top: 14px; background: var(--accent); color: var(--accent-text); }
 </style>
 </head>
@@ -50,6 +52,7 @@ const LIMIT = 4096; // столько байт Telegram принимает из 
 
 // [надпись, что до выделения, что после, с новой строки]
 const TOOLS = [
+  ["▸ Вкладка", "<details><summary>Название</summary>\n\n", "\n\n</details>\n", true],
   ["Заголовок", "## ", "", true],
   ["Жирный", "**", "**"],
   ["Курсив", "_", "_"],
@@ -69,7 +72,12 @@ for (const [label, before, after, newLine] of TOOLS) {
     const gap = newLine && from > 0 && value[from - 1] !== "\n" ? "\n\n" : "";
     area.setRangeText(gap + before + value.slice(from, to) + after, from, to, "end");
     const cursor = area.selectionEnd - after.length;
-    area.setSelectionRange(cursor, cursor);
+    const title = before.indexOf("Название");
+    if (title < 0) area.setSelectionRange(cursor, cursor);
+    else {
+      const start = from + gap.length + title; // сразу выделяем название вкладки
+      area.setSelectionRange(start, start + "Название".length);
+    }
     area.focus();
     update();
   };
@@ -99,7 +107,9 @@ function render(source) {
     }
     if (inTable) { html += "</table>"; inTable = false; }
     let m;
-    if ((m = line.match(/^#{1,6} (.*)/))) html += "<h2>" + inline(m[1]) + "</h2>";
+    if ((m = line.match(/^<details( open)?><summary>(.*)<\/summary>$/))) html += "<details><summary>" + inline(m[2]) + "</summary>";
+    else if (line.trim() === "</details>") html += "</details>";
+    else if ((m = line.match(/^#{1,6} (.*)/))) html += "<h2>" + inline(m[1]) + "</h2>";
     else if ((m = line.match(/^- \[( |x)\] (.*)/))) html += "<p>" + (m[1] === "x" ? "☑ " : "☐ ") + inline(m[2]) + "</p>";
     else if ((m = line.match(/^[-*+] (.*)/))) html += "<p>• " + inline(m[1]) + "</p>";
     else if ((m = line.match(/^>(.*)/))) html += "<blockquote>" + inline(m[1]) + "</blockquote>";
