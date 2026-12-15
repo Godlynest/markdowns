@@ -35,13 +35,14 @@
   blockquote { margin: 8px 0; padding-left: 10px; border-left: 3px solid var(--accent); }
   details { margin: 8px 0; border-bottom: 1px solid var(--hint); padding-bottom: 8px; }
   summary { font-weight: 600; }
+  .attach { border: 1px dashed var(--hint); border-radius: 8px; padding: 14px; text-align: center; }
   #done { width: 100%; margin-top: 14px; background: var(--accent); color: var(--accent-text); }
 </style>
 </head>
 <body>
 <div class="tools" id="tools"></div>
 <textarea id="text" placeholder="Пиши здесь..."></textarea>
-<div class="info"><span>Картинки присылай боту в чат до текста</span><span id="count"></span></div>
+<div class="info"><span>Фото и файлы сначала пришли боту в чат</span><span id="count"></span></div>
 <div id="preview"></div>
 <button id="done">Готово, отправить боту</button>
 
@@ -52,7 +53,9 @@ const LIMIT = 4096; // столько байт Telegram принимает из 
 
 // [надпись, что до выделения, что после, с новой строки]
 const TOOLS = [
-  ["▸ Вкладка", "<details><summary>Название</summary>\n\n", "\n\n</details>\n", true],
+  ["🖼 Фото", "[фото", "]", true],
+  ["📎 Файл", "[файл", "]", true],
+  ["▸ Вкладка", "<details><summary>Название</summary>\n\n", "Текст вкладки\n\n</details>\n", true],
   ["Заголовок", "## ", "", true],
   ["Жирный", "**", "**"],
   ["Курсив", "_", "_"],
@@ -69,8 +72,16 @@ for (const [label, before, after, newLine] of TOOLS) {
   button.textContent = label;
   button.onclick = () => {
     const { selectionStart: from, selectionEnd: to, value } = area;
+    if (before === "[фото" || before === "[файл") {
+      // метка с очередным номером на отдельной строке
+      const number = value.split(before).length;
+      const start = from > 0 && value[from - 1] !== "\n" ? "\n\n" : "";
+      area.setRangeText(start + before + number + "]\n\n", from, to, "end");
+      area.focus();
+      return update();
+    }
     const gap = newLine && from > 0 && value[from - 1] !== "\n" ? "\n\n" : "";
-    area.setRangeText(gap + before + value.slice(from, to) + after, from, to, "end");
+    area.setRangeText(gap + before + value.slice(from, to) + (to > from ? after.replace("Текст вкладки", "") : after), from, to, "end");
     const cursor = area.selectionEnd - after.length;
     const title = before.indexOf("Название");
     if (title < 0) area.setSelectionRange(cursor, cursor);
@@ -108,6 +119,7 @@ function render(source) {
     if (inTable) { html += "</table>"; inTable = false; }
     let m;
     if ((m = line.match(/^<details( open)?><summary>(.*)<\/summary>$/))) html += "<details><summary>" + inline(m[2]) + "</summary>";
+    else if (/^\[(фото|файл|видео|гиф|аудио)\s*\d+\]$/i.test(line.trim())) html += '<p class="attach">' + escapeHtml(line.trim()) + "</p>";
     else if (line.trim() === "</details>") html += "</details>";
     else if ((m = line.match(/^#{1,6} (.*)/))) html += "<h2>" + inline(m[1]) + "</h2>";
     else if ((m = line.match(/^- \[( |x)\] (.*)/))) html += "<p>" + (m[1] === "x" ? "☑ " : "☐ ") + inline(m[2]) + "</p>";
@@ -136,6 +148,7 @@ function alertUser(message) {
 
 document.getElementById("done").onclick = () => {
   if (!area.value.trim()) return alertUser("Сначала напиши текст.");
+  if (/<\/summary>\s*<\/details>/.test(area.value)) return alertUser("Есть пустая вкладка. Впиши в неё текст.");
   if (size() > LIMIT) return alertUser("Слишком длинно. Пришли такой текст боту прямо в чат.");
   if (!tg || !tg.initDataUnsafe) return alertUser("Открой редактор из бота.");
   tg.sendData(area.value);
